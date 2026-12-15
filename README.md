@@ -40,13 +40,13 @@ The API starts listening immediately and reports storage as `starting` while Mon
 
 Members can search by book, author, owner or neighbourhood; offer a copy; record a borrower and due date; and add their name to the waitlist for an unavailable copy. A duplicate name cannot join the same copy's queue twice.
 
-The Loan tracker is the admin overview. It lists active loans and flags overdue dates. There are no member accounts, as required. A shared admin PIN—verified from the scrypt hash in `.env`—unlocks actions to mark books returned and view or remove waitlist entries. Admins should contact the next reader outside the app when a copy returns; the prototype does not connect to WhatsApp or send notifications.
+The member page contains Discover and All books, plus a **Login Admin** link. Admin pages stay under the `/admin` URL prefix: `/admin` asks for the shared PIN, `/admin/loan` shows current loans and overdue status, and `/admin/waitlist` manages the waitlist. A successful PIN entry opens the requested admin page; the server also checks a short-lived session token on every admin API request. There are no member accounts, as required. Admins should contact the next reader outside the app when a copy returns; the prototype does not connect to WhatsApp or send notifications.
 
 ## Stack and choices
 
 - **MongoDB + Mongoose** store books, loan events and waitlist entries. This keeps the catalogue and handoff history as separate, simple records.
 - **Express** exposes JSON endpoints for books, loans, returns, admin sessions and waitlist operations.
-- **React + Vite** power the member catalogue and admin loan tracker. Vite proxies local API requests to Express.
+- **React + Vite** power the member catalogue and separate PIN-gated admin portal. Vite proxies local API requests to Express.
 - **Lucide React** supplies interface icons.
 
 ## Data model

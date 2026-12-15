@@ -41,7 +41,7 @@ function requireAdmin(req,res,next){
   const expires=adminSessions.get(token);
   if(!token||!expires||expires<Date.now()){
     adminSessions.delete(token);
-    return res.status(401).json({error:'Admin PIN required to mark a book returned.'});
+    return res.status(401).json({error:'Admin PIN required to access this data.'});
   }
   next();
 }
@@ -98,12 +98,13 @@ app.post('/api/admin/session',(req,res)=>{
   adminSessions.set(token,Date.now()+8*60*60*1000);
   res.json({token,expiresIn:8*60*60});
 });
+app.get('/api/admin/session',requireAdmin,(_,res)=>res.json({ok:true}));
 app.delete('/api/admin/session',requireAdmin,(req,res)=>{
   adminSessions.delete((req.headers.authorization||'').replace(/^Bearer\s+/i,''));
   res.json({ok:true});
 });
 app.get('/api/books',async(req,res)=>{try{const q=(req.query.q||'').toLowerCase();let b=await listBooks(); if(q)b=b.filter(x=>[x.title,x.author,x.owner,x.location].join(' ').toLowerCase().includes(q));res.json(b)}catch(e){res.status(500).json({error:e.message})}});
-app.get('/api/loans',async(_,res)=>{try{const l=await listLoans();res.json(l.map(x=>({...x,overdue:new Date(x.dueAt)<new Date()})))}catch(e){res.status(500).json({error:e.message})}});
+app.get('/api/loans',requireAdmin,async(_,res)=>{try{const l=await listLoans();res.json(l.map(x=>({...x,overdue:new Date(x.dueAt)<new Date()})))}catch(e){res.status(500).json({error:e.message})}});
 app.get('/api/waitlist',requireAdmin,async(_,res)=>{try{if(isMongo()){const entries=await WaitlistEntry.find().populate('book','title owner').sort({joinedAt:1}).lean();res.json(entries)}else{res.json(memoryWaitlist.slice().sort((a,b)=>new Date(a.joinedAt)-new Date(b.joinedAt)).map(entry=>({...entry,book:memoryBooks.find(book=>book._id===entry.book)})).filter(entry=>entry.book))}}catch(e){res.status(500).json({error:e.message})}});
 app.post('/api/waitlist',async(req,res)=>{try{const {bookId,memberName}=req.body;if(!bookId||!memberName?.trim())return res.status(400).json({error:'Book and your name are required.'});const name=memberName.trim();const normalizedName=name.toLocaleLowerCase();let book,existing,position;if(isMongo()){if(!mongoose.Types.ObjectId.isValid(bookId))return res.status(404).json({error:'Book not found.'});book=await Book.findById(bookId);if(!book)return res.status(404).json({error:'Book not found.'});if(book.status==='available')return res.status(409).json({error:'This book is available now. Please borrow it from the shelf.'});existing=await WaitlistEntry.findOne({book:book._id,normalizedName}).sort({joinedAt:1});if(existing){position=await WaitlistEntry.countDocuments({book:book._id,joinedAt:{$lte:existing.joinedAt}});return res.json({ok:true,alreadyJoined:true,position})}const entry=await WaitlistEntry.create({book:book._id,memberName:name,normalizedName});position=await WaitlistEntry.countDocuments({book:book._id,joinedAt:{$lte:entry.joinedAt}})}else{book=memoryBooks.find(item=>item._id===bookId);if(!book)return res.status(404).json({error:'Book not found.'});if(book.status==='available')return res.status(409).json({error:'This book is available now. Please borrow it from the shelf.'});existing=memoryWaitlist.find(entry=>entry.book===bookId&&entry.normalizedName===normalizedName);if(existing){position=memoryWaitlist.filter(entry=>entry.book===bookId&&new Date(entry.joinedAt)<=new Date(existing.joinedAt)).length;return res.json({ok:true,alreadyJoined:true,position})}const entry={_id:crypto.randomUUID(),book:bookId,memberName:name,normalizedName,joinedAt:new Date()};memoryWaitlist.push(entry);position=memoryWaitlist.filter(item=>item.book===bookId).length}res.status(201).json({ok:true,position})}catch(e){if(e.code===11000)return res.status(409).json({error:'You are already on this book’s waitlist.'});res.status(500).json({error:e.message})}});
 app.delete('/api/waitlist/:id',requireAdmin,async(req,res)=>{try{if(isMongo()){if(!mongoose.Types.ObjectId.isValid(req.params.id))return res.status(404).json({error:'Waitlist entry not found.'});const entry=await WaitlistEntry.findByIdAndDelete(req.params.id);if(!entry)return res.status(404).json({error:'Waitlist entry not found.'})}else{const index=memoryWaitlist.findIndex(entry=>entry._id===req.params.id);if(index<0)return res.status(404).json({error:'Waitlist entry not found.'});memoryWaitlist.splice(index,1)}res.json({ok:true})}catch(e){res.status(500).json({error:e.message})}});
